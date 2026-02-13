@@ -1,0 +1,2 @@
+{"timestamp": "2026-02-12T21:07:08.094024", "session_id": "89dc6ecbd97f", "event_type": "SESSION_START", "correlation_id": "8864f362", "data": {"session_id": "03310520d82f", "model": "claude-sonnet-4-5-20250929", "resumed_from": null}}
+{"timestamp": "2026-02-12T21:07:08.102912", "session_id": "89dc6ecbd97f", "event_type": "SESSION_END", "correlation_id": "798d92fa", "data": {"session_id": "03310520d82f", "duration": "0:00:00", "total_inputs": 0, "total_tool_calls": 0, "total_tokens": 0}}

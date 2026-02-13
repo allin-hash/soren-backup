@@ -35,6 +35,14 @@ from soren_persistence import (
 )
 from soren_engine6 import Engine6
 from soren_context import ContextWindowManager
+from soren_tasks import (
+    Task, TaskPlanner, TaskExecutor,
+    generate_task_id, load_task_from_file,
+    TaskStatus
+)
+from soren_css import CSSPolicyEngine
+from soren_policy_feedback import PolicyFeedbackLoop, ExecutionRecord
+from soren_tribunal import CSSTribunal, TribunalCase, SpecialistProposal
 
 
 # =============================================================================
@@ -241,6 +249,442 @@ def handle_search(config: SorenConfig):
     print(format_search_results(results))
 
 
+def handle_audit(args: str, log_dir: str = "logs") -> str:
+    """Handle the audit command. Parse recent logs and display structured analysis.
+
+    Args:
+        args: Optional arguments — a number (last N sessions), "today", "all",
+              or empty (default: last 5 sessions).
+        log_dir: Path to logs directory.
+
+    Returns:
+        Formatted audit report string.
+    """
+    from soren_audit import AuditReader, generate_audit_report
+
+    try:
+        # Validate args before doing any I/O
+        args = args.strip().lower()
+        valid_args = args == "" or args == "today" or args == "all" or args.isdigit()
+        if not valid_args:
+            return (
+                f"Unknown audit argument: '{args}'\n"
+                "Usage: audit [N|today|all]\n"
+                "  audit       — last 5 sessions\n"
+                "  audit 3     — last 3 sessions\n"
+                "  audit today — today's sessions only\n"
+                "  audit all   — all sessions"
+            )
+
+        if not os.path.isdir(log_dir):
+            return f"No logs found in {log_dir}/"
+
+        reader = AuditReader(log_dir)
+
+        # Get all recent sessions (wide window — we filter below)
+        all_sessions = reader.get_sessions(days=365)
+
+        if not all_sessions:
+            jsonl_count = len([f for f in os.listdir(log_dir)
+                              if f.endswith(".jsonl") or f.endswith(".log")])
+            if jsonl_count > 0:
+                return "Found log files but no parseable sessions."
+            return f"No logs found in {log_dir}/"
+
+        # Apply filter
+        if args == "today":
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            sessions = [s for s in all_sessions if s.start_time.startswith(today_str)]
+            title = "SOREN AUDIT REPORT (today)"
+        elif args == "all":
+            sessions = all_sessions
+            title = "SOREN AUDIT REPORT (all)"
+        elif args.isdigit():
+            n = int(args)
+            sessions = all_sessions[-n:]
+            title = f"SOREN AUDIT REPORT (last {n})"
+        else:
+            sessions = all_sessions[-5:]
+            title = "SOREN AUDIT REPORT (last 5)"
+
+        if not sessions:
+            return "No sessions match the filter."
+
+        return generate_audit_report(sessions, title=title)
+
+    except Exception as e:
+        return f"Audit error: {type(e).__name__}: {e}"
+
+
+def handle_task(
+    user_input: str,
+    client: anthropic.Anthropic,
+    config: SorenConfig,
+    tools: ToolExecutor,
+    trust: TrustSystem,
+    halt_monitor: HaltMonitor,
+    logger: SorenLogger,
+    css_policy: CSSPolicyEngine,
+    tribunal: CSSTribunal,
+    policy_feedback: PolicyFeedbackLoop,
+) -> str:
+    """
+    Handle autonomous task execution.
+
+    Usage:
+        task <description>       — Execute task from description
+        task file <path>         — Execute task from file
+
+    Returns formatted status report.
+    """
+    try:
+        # Parse command
+        parts = user_input.strip().split(maxsplit=2)
+
+        if len(parts) < 2:
+            return (
+                "Usage:\n"
+                "  task <description>    — Execute task from description\n"
+                "  task file <path>      — Execute task from file\n"
+                "\n"
+                "Example:\n"
+                '  task Create a file called hello.txt containing "Hello from Soren"'
+            )
+
+        # Get goal
+        if parts[1] == "file":
+            if len(parts) < 3:
+                return "Error: task file requires a file path"
+            task_file_path = parts[2]
+            try:
+                goal = load_task_from_file(task_file_path)
+                print(f"\n📋 Loaded task from: {task_file_path}")
+                print(f"   Goal: {goal}\n")
+            except ValueError as e:
+                return f"Error loading task file: {e}"
+        else:
+            # Rest of input is the goal
+            goal = " ".join(parts[1:])
+
+        # Create task
+        task_id = generate_task_id()
+        task = Task(task_id=task_id, goal=goal)
+
+        print(f"🎯 Task ID: {task_id}")
+        print(f"   Goal: {goal}\n")
+
+        # Generate plan
+        print("📝 Generating execution plan...")
+        planner = TaskPlanner(client, config.model, TOOL_SCHEMAS)
+
+        try:
+            task.plan = planner.generate_plan(goal)
+            print(f"   ✓ Generated plan with {len(task.plan)} steps\n")
+
+            # Show plan to Governor
+            print("EXECUTION PLAN:")
+            for step in task.plan:
+                print(f"  Step {step.step_number}: {step.description}")
+                for tool_call in step.tool_calls:
+                    tool_name = tool_call.get("tool", "unknown")
+                    print(f"    → {tool_name}")
+                print(f"    Verify: {step.verification}")
+            print()
+
+        except ValueError as e:
+            return f"❌ Planning failed: {e}"
+
+        # Tribunal preflight: compare execution strategies before acting.
+        try:
+            estimated_step_cost = float(len(task.plan))
+            plan_confidence = max(0.35, 1.0 - (estimated_step_cost / 30.0))
+            standard = SpecialistProposal(
+                specialist_id="executor_standard",
+                action_plan="Execute generated plan with standard verification",
+                assumptions=["Plan is valid JSON", "Tools are available"],
+                evidence=["plan_generated", f"steps={len(task.plan)}"],
+                confidence=plan_confidence,
+                risk=0.22 if len(task.plan) <= 4 else 0.35,
+                reversibility=0.70,
+                time_cost=estimated_step_cost,
+                strategic_fit=0.80,
+                consequential=any(
+                    tc.get("tool") in ("delete_file", "shell_command")
+                    for step in task.plan for tc in step.tool_calls
+                ),
+            )
+            conservative = SpecialistProposal(
+                specialist_id="executor_conservative",
+                action_plan="Execute plan with increased checkpoints and strict escalation",
+                assumptions=["Governor prefers tighter oversight under uncertainty"],
+                evidence=["plan_generated", "strict_mode_available"],
+                confidence=min(0.95, plan_confidence + 0.05),
+                risk=max(0.05, standard.risk - 0.08),
+                reversibility=0.85,
+                time_cost=estimated_step_cost + 1.0,
+                strategic_fit=0.78,
+                consequential=standard.consequential,
+            )
+            ruling = tribunal.adjudicate(
+                TribunalCase(
+                    case_id=task_id,
+                    goal=goal,
+                    proposals=[standard, conservative],
+                )
+            )
+            task.uncertainty_band = ruling.confidence_band
+            logger.log("TRIBUNAL_RULING", {
+                "task_id": task_id,
+                "selected_specialist": ruling.selected_specialist_id,
+                "requires_governor_approval": ruling.requires_governor_approval,
+                "confidence_band": ruling.confidence_band,
+                "axis_scores": ruling.axis_scores,
+            })
+        except Exception as e:
+            logger.log("ERROR", {
+                "error_type": "TRIBUNAL_ERROR",
+                "message": str(e),
+            })
+
+        # Confirm execution
+        print("⚠️  This will execute the plan above. Governor can type 'halt' during execution.")
+        confirmation = input("Proceed? (yes/no): ").strip().lower()
+
+        if confirmation not in ("yes", "y"):
+            print("\n🛑 Task cancelled by Governor\n")
+            return "Task cancelled"
+
+        # Execute task
+        print("\n▶️  Executing task...\n")
+
+        def confirm_callback(operation: str, args: dict) -> bool:
+            """Confirmation callback for HITL during task execution"""
+            print(f"\n⚠️  Task requires confirmation:")
+            print(f"   Operation: {operation}")
+            print(f"   Arguments: {args}")
+            response = input("Allow? (yes/no): ").strip().lower()
+            return response in ("yes", "y")
+
+        executor = TaskExecutor(
+            client=client,
+            model=config.model,
+            tool_executor=tools,
+            trust_system=trust,
+            confirm_callback=confirm_callback,
+            halt_check=halt_monitor.should_halt,
+            css_policy=css_policy,
+        )
+
+        task = executor.execute_task(task)
+
+        # Report results
+        print("\n" + "=" * 60)
+        if task.status == TaskStatus.COMPLETED:
+            print("✅ TASK COMPLETED")
+            print(f"\n   Task ID: {task.task_id}")
+            print(f"   Steps: {len(task.plan)}")
+            print(f"\n   Results:")
+            for i, result in enumerate(task.results, 1):
+                print(f"     {i}. {result}")
+        elif task.status == TaskStatus.HALTED:
+            print("🛑 TASK HALTED")
+            print(f"\n   Task ID: {task.task_id}")
+            print(f"   Reason: {task.error}")
+            print(f"   Completed steps: {sum(1 for s in task.plan if s.status.value == 'completed')}/{len(task.plan)}")
+        elif task.status == TaskStatus.FAILED:
+            print("❌ TASK FAILED")
+            print(f"\n   Task ID: {task.task_id}")
+            print(f"   Error: {task.error}")
+            print(f"   Completed steps: {sum(1 for s in task.plan if s.status.value == 'completed')}/{len(task.plan)}")
+        print("=" * 60 + "\n")
+
+        # Log task execution
+        logger.log("TASK_EXECUTION", {
+            "task_id": task.task_id,
+            "goal": task.goal,
+            "status": task.status.value,
+            "steps_total": len(task.plan),
+            "steps_completed": sum(1 for s in task.plan if s.status.value == "completed"),
+        })
+
+        # Feed execution outcome into bounded policy feedback loop.
+        try:
+            failure_class = next(
+                (s.failure_class for s in task.plan if s.failure_class),
+                None,
+            )
+            record = ExecutionRecord(
+                task_id=task.task_id,
+                success=(task.status == TaskStatus.COMPLETED),
+                governor_override=task.governor_override_count > 0,
+                uncertainty_band=task.uncertainty_band,
+                failure_class=failure_class,
+                domain="task_execution",
+                timestamp=datetime.now().isoformat(),
+            )
+            policy_feedback.record_execution(record)
+            proposal = policy_feedback.propose_from_recent_records()
+            if proposal:
+                logger.log("POLICY_PATCH_PROPOSAL", {
+                    "proposal_id": proposal.proposal_id,
+                    "changes": proposal.changes,
+                    "risk": proposal.risk,
+                    "rationale": proposal.rationale,
+                    "requires_governor_approval": proposal.requires_governor_approval,
+                })
+        except Exception as e:
+            logger.log("ERROR", {
+                "error_type": "POLICY_FEEDBACK_ERROR",
+                "message": str(e),
+            })
+
+        return f"Task {task.status.value}: {task_id}"
+
+    except Exception as e:
+        error_msg = f"Task execution error: {type(e).__name__}: {e}"
+        logger.log("ERROR", {
+            "error_type": "TASK_EXECUTION_ERROR",
+            "message": str(e),
+        })
+        return f"❌ {error_msg}"
+
+
+# =============================================================================
+# IN-CHAT RESUME
+# =============================================================================
+
+def handle_resume(
+    user_input: str,
+    conversation_store: ConversationStore,
+    context_manager: ContextWindowManager,
+    conversation: list,
+    client,
+    logger: SorenLogger,
+) -> tuple:
+    """
+    Resume a previous conversation from within an active session.
+
+    Usage:
+        resume           — resumes the most recent saved conversation
+        resume <id>      — resumes conversation with given session ID (prefix match OK)
+
+    Returns:
+        (updated_conversation, resumed_session_id) or (original_conversation, None) on failure
+    """
+    parts = user_input.strip().split(maxsplit=1)
+
+    if len(parts) == 1:
+        loaded = conversation_store.load_latest()
+    else:
+        session_id = parts[1].strip()
+        loaded = conversation_store.load_by_id(session_id)
+
+    if loaded is None:
+        print("\n  No conversation found to resume.\n")
+        return conversation, None
+
+    loaded_session_id, messages, _metadata = loaded
+
+    # Check token budget — if prior conversation is too large, summarize it
+    token_estimate = context_manager.get_token_estimate(messages)
+    max_context = context_manager.max_tokens
+
+    # Reserve 40% of context for new conversation
+    resume_budget = int(max_context * 0.6)
+
+    if token_estimate > resume_budget:
+        summary = summarize_for_resume(messages, client, context_manager)
+        resumed_messages = inject_resume_summary(summary, conversation)
+        print(
+            f"\n  Resumed session {loaded_session_id} "
+            f"(summarized from {len(messages)} messages to fit context window)\n"
+        )
+    else:
+        resumed_messages = inject_resume_messages(messages, conversation)
+        print(f"\n  Resumed session {loaded_session_id} ({len(messages)} messages loaded)\n")
+
+    logger.log("RESUME", {
+        "session_id": loaded_session_id,
+        "messages_loaded": len(messages),
+        "token_estimate": token_estimate,
+        "summarized": token_estimate > resume_budget,
+    })
+
+    return resumed_messages, loaded_session_id
+
+
+def summarize_for_resume(
+    prior_messages: list,
+    client,
+    context_manager: ContextWindowManager,
+) -> str:
+    """
+    Create a summary of a prior conversation for resume injection.
+    Uses the existing context compression logic via Haiku.
+    """
+    from soren_context import summarize_conversation
+    return summarize_conversation(prior_messages, client)
+
+
+def inject_resume_summary(summary: str, current_conversation: list) -> list:
+    """
+    Inject a conversation summary as context when resuming.
+    Preserves the original system prompt (conversation[0]) and adds
+    the resume context right after it.
+    """
+    resume_message = {
+        "role": "user",
+        "content": (
+            "[CONTEXT: Resuming a previous conversation. "
+            "Here is a summary of what we discussed:]\n\n"
+            f"{summary}\n\n"
+            "[END CONTEXT. The conversation continues from here.]"
+        ),
+    }
+
+    ack_message = {
+        "role": "assistant",
+        "content": (
+            "I have the context from our previous conversation. "
+            "I'm ready to continue where we left off. What would you like to work on?"
+        ),
+    }
+
+    if current_conversation and current_conversation[0].get("role") == "system":
+        return [current_conversation[0], resume_message, ack_message]
+    else:
+        return [resume_message, ack_message]
+
+
+def inject_resume_messages(prior_messages: list, current_conversation: list) -> list:
+    """
+    Inject full prior messages into the conversation.
+    Preserves current system prompt, replaces with prior message history.
+    """
+    system_prompt = None
+    if current_conversation and current_conversation[0].get("role") == "system":
+        system_prompt = current_conversation[0]
+
+    # Check if prior messages start with a system prompt
+    prior_system = None
+    start_idx = 0
+    if prior_messages and prior_messages[0].get("role") == "system":
+        prior_system = prior_messages[0]
+        start_idx = 1
+
+    # Use current system prompt (it may have been updated since the old session)
+    result = []
+    if system_prompt:
+        result.append(system_prompt)
+    elif prior_system:
+        result.append(prior_system)
+
+    # Add all prior user/assistant exchanges
+    result.extend(prior_messages[start_idx:])
+
+    return result
+
+
 # =============================================================================
 # MAIN CHAT LOOP
 # =============================================================================
@@ -260,6 +704,9 @@ def run_chat(config: SorenConfig):
     halt_monitor = HaltMonitor()
     input_monitor = InputMonitor(halt_monitor)
     context_manager = ContextWindowManager()
+    css_policy = CSSPolicyEngine(config)
+    tribunal = CSSTribunal(config)
+    policy_feedback = PolicyFeedbackLoop(config)
 
     # Session state
     session_id = generate_session_id()
@@ -310,7 +757,7 @@ def run_chat(config: SorenConfig):
         print(f"Log ({fmt}): {path}")
     print(f"Model: {config.model}")
     print(trust.format_display())
-    print("\nSoren is ready. Type 'quit' to exit.\n")
+    print("\nSoren is ready. Commands: quit | halt | resume [id] | audit [N|today|all] | task <goal>\n")
 
     while True:
         try:
@@ -332,6 +779,35 @@ def run_chat(config: SorenConfig):
             halt_monitor.request_halt("Governor issued halt command")
             print("\n🛑 Halt flag set. Will stop after current operation completes.")
             print("   (If no operation is running, this flag will be cleared on next input)\n")
+            continue
+
+        # Handle resume command (load previous conversation into session)
+        if user_input.strip().lower().startswith("resume"):
+            conversation, resumed_id = handle_resume(
+                user_input, store, context_manager,
+                conversation, client, logger,
+            )
+            if resumed_id:
+                resumed_from = resumed_id
+            continue
+
+        # Handle audit command (in-chat session analysis)
+        if user_input.strip().lower().startswith("audit"):
+            audit_args = user_input.strip()[5:].strip()
+            log_dir = os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "logs"
+            )
+            report = handle_audit(audit_args, log_dir=log_dir)
+            print(f"\n{report}\n")
+            continue
+
+        # Handle task command (autonomous multi-step execution)
+        if user_input.strip().lower().startswith("task"):
+            result = handle_task(
+                user_input, client, config, tools,
+                trust, halt_monitor, logger, css_policy, tribunal, policy_feedback
+            )
+            # Task result already printed by handler
             continue
 
         total_user_inputs += 1
@@ -581,6 +1057,16 @@ def _end_session(
 
 def main(argv=None):
     """Main entry point."""
+    # Handle --audit before normal config parsing (no API key needed)
+    raw_args = argv if argv is not None else sys.argv[1:]
+    if "--audit" in raw_args:
+        from soren_audit import AuditReader
+        log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+        reader = AuditReader(log_dir)
+        summaries = reader.get_sessions()
+        print(reader.format_summary(summaries))
+        return
+
     config = build_config(argv)
 
     # Validate configuration

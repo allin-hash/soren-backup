@@ -1,0 +1,91 @@
+================================================================================
+SOREN 2.0 - QUICK START GUIDE
+================================================================================
+
+STATUS: ✅ Fully operational - All 138 tests passing
+
+================================================================================
+START SOREN
+================================================================================
+
+  ./soren                    # Start new conversation
+  ./soren --resume           # Resume latest conversation
+  ./soren --list             # List recent conversations
+  ./soren --search "query"   # Search conversations
+
+================================================================================
+VERIFY INSTALLATION
+================================================================================
+
+  python3 -m pytest tests/         # Run full test suite (138 tests)
+  python3 test_soren_basic.py      # Run smoke test (7 tests)
+
+================================================================================
+KEY FILES
+================================================================================
+
+  CORE MODULES:
+    soren_core.py              Main entry point & loop
+    soren_config.py            Configuration management
+    soren_security.py          Security validation
+    soren_tools.py             Tool definitions & execution
+    soren_trust.py             Trust system
+    soren_persistence.py       Conversation storage
+    soren_logging.py           Structured logging
+    soren_engine6.py           Self-improvement engine
+
+  CONFIGURATION:
+    config.yaml                Default settings
+    .env                       API key (keep private!)
+    .env.example               Template
+
+  DOCUMENTATION:
+    docs/README.md             Main documentation
+    SOREN_2.0_DEPLOYMENT.md    Full deployment report
+    EXTRACTION_COMPLETE.txt    Task completion summary
+
+================================================================================
+WHAT'S FIXED
+================================================================================
+
+  ✅ Bug #1: Tool context loss (conversation.append for tool_use)
+  ✅ Bug #2: Retry delay initialization (now properly set to 1.0)
+  ✅ Bug #3: Conversation saving parameter bug (consistent naming)
+
+================================================================================
+WHAT'S NEW
+================================================================================
+
+  ✅ Modular architecture (8 focused modules)
+  ✅ Conversation resumption (--resume, --list, --search)
+  ✅ Trust system (per-operation confidence, auto-approval)
+  ✅ Structured logging (JSON + human-readable)
+  ✅ Engine 6 framework (self-improvement loop)
+  ✅ Configuration hierarchy (CLI > YAML > env > defaults)
+
+================================================================================
+TEST RESULTS
+================================================================================
+
+  Unit Tests:   138/138 PASSED ✅
+  Smoke Tests:    7/7 PASSED ✅
+  Duration:       1.77 seconds
+  Coverage:       All modules
+
+================================================================================
+WORKING DIRECTORY
+================================================================================
+
+  /Users/siddhaperformance/Desktop/soren
+
+================================================================================
+LAUNCHER ALIAS
+================================================================================
+
+  You can run 'soren' from anywhere (configured in ~/.zshrc)
+
+================================================================================
+
+Ready to use! Type: ./soren
+
+================================================================================

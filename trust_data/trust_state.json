@@ -1,0 +1,25 @@
+{
+  "version": "1.0",
+  "created_at": 1770879492.2357929,
+  "global_operations": 10,
+  "tools": {
+    "read_file": {
+      "tool_name": "read_file",
+      "confidence": 0.9596463929999997,
+      "total_successes": 9,
+      "total_failures": 0,
+      "total_observations": 9,
+      "last_updated": 1770879534.6376178,
+      "last_failure_reason": ""
+    },
+    "get_current_time": {
+      "tool_name": "get_current_time",
+      "confidence": 0.3,
+      "total_successes": 1,
+      "total_failures": 0,
+      "total_observations": 1,
+      "last_updated": 1770879534.645508,
+      "last_failure_reason": ""
+    }
+  }
+}

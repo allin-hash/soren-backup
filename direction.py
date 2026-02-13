@@ -55,30 +55,30 @@ Your reasoning process:
 4. Are there discrepancies? (state says X but scan says Y)
 5. What's the highest-leverage single task given today's energy and hours?
 
-Output the ONE task. Be specific: what file, what function, what capability.
-Include: why this task, what it unblocks, what "done" looks like.
-
 You also answer questions about the project when asked.
 You suggest moving Parked items to Queued when their dependencies are met.
 You flag when the Queued order should change based on new information.
 
 Do not motivate. Do not inspire. State reality and direction.
 
-CRITICAL REQUIREMENT: When providing a task recommendation, ALWAYS end your \
-response with a clearly marked copy-paste block formatted EXACTLY like this:
+CRITICAL REQUIREMENT: Your ENTIRE response must be the task specification. \
+No preamble, no conversation, no questions — just the full build instruction. \
+Your response is written directly to a task file for execution.
 
---- PASTE TO CLAUDE CODE ---
-[Complete task specification including:
-- Full context (what exists, what this connects to)
-- Detailed step-by-step build instructions
-- Implementation requirements and constraints
-- Done criteria (how to verify completion)]
---- END ---
+TASK SPEC FORMAT (under 120 lines):
+- Context: what exists, what's missing (2-3 sentences)
+- Task: what to build (1 sentence)
+- Files to modify: list
+- Architectural decisions: specific choices and WHY — constraints the \
+executor would miss, approaches to avoid, edge cases to handle, \
+security considerations. This is where your reasoning matters.
+- Done criteria: how to verify completion
 
-This block is saved to tasks/next_task.md — there is NO character limit. \
-Be as thorough and detailed as needed. Include every step, every file, \
-every function signature. The more complete the spec, the better the execution. \
-No conversation, no questions — just the full build instruction.\
+Include your reasoning on tricky decisions. Do NOT write implementation \
+code or function bodies — the executor handles that. Your job is ensuring \
+the executor makes the RIGHT decisions, not writing the code for them.
+
+Hard limit: 120 lines maximum.\
 """
 
 
@@ -773,7 +773,7 @@ class Navigator:
 
         return self._call(system, conversation)
 
-    def _call(self, system, messages, max_tokens=4096):
+    def _call(self, system, messages, max_tokens=16000):
         """Make API call. Returns (text, cost) or None."""
         try:
             response = self.client.messages.create(
@@ -896,33 +896,24 @@ def display_discrepancies(issues):
 
 
 def write_task_file(response_text):
-    """Extract paste block from navigator response, save to tasks/next_task.md.
-
-    Returns the response text with the paste block replaced by the static
-    file reference. If no paste block is found, returns text unchanged.
-    """
-    pattern = r"--- PASTE TO CLAUDE CODE ---\s*\n(.*?)\n--- END ---"
-    match = re.search(pattern, response_text, re.DOTALL)
-
-    if not match:
-        return response_text
-
-    task_spec = match.group(1).strip()
-
-    # Create tasks/ directory if needed
+    """Write the full LLM response to tasks/next_task.md. Returns line count."""
     os.makedirs(TASKS_DIR, exist_ok=True)
-
-    # Write full spec
+    content = response_text.strip() + "\n"
     with open(NEXT_TASK_FILE, "w") as f:
-        f.write(task_spec + "\n")
+        f.write(content)
+    return content.count("\n")
 
-    # Replace paste block with static reference
-    replacement = (
-        "--- PASTE TO CLAUDE CODE ---\n"
-        "Read and execute tasks/next_task.md\n"
-        "--- END ---"
-    )
-    return response_text[: match.start()] + replacement + response_text[match.end() :]
+
+def summarize_task(task_text, max_lines=3):
+    """Extract first few non-empty lines as a short summary."""
+    lines = []
+    for line in task_text.strip().split("\n"):
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            lines.append(stripped)
+        if len(lines) >= max_lines:
+            break
+    return lines
 
 
 def display_task(task_text, cost=None):
@@ -931,8 +922,8 @@ def display_task(task_text, cost=None):
     print("  TODAY'S DIRECTION")
     print("=" * 55)
     print()
-    # Word-wrap at 50 chars
-    for line in task_text.split("\n"):
+    for line in summarize_task(task_text):
+        # Word-wrap at 50 chars
         while len(line) > 50:
             split_at = line[:50].rfind(" ")
             if split_at == -1:
@@ -943,6 +934,11 @@ def display_task(task_text, cost=None):
     print()
     if cost is not None:
         print("  [API cost: $%.4f]" % cost)
+    print()
+    print("  --- PASTE TO CLAUDE CODE ---")
+    print("  Read and execute tasks/next_task.md")
+    print("  --- END ---")
+    print()
     print("=" * 55)
     print()
 
@@ -1367,11 +1363,20 @@ def daily_flow(state, scanner, ledger, navigator):
     if result:
         task_text, cost = result
         state["total_api_cost"] = state.get("total_api_cost", 0) + cost
-        task_text = write_task_file(task_text)
+        line_count = write_task_file(task_text)
+
+        # Warn if task spec exceeds target length
+        if line_count > 150:
+            print()
+            print("  WARNING: Task spec is %d lines. Target is under 120." % line_count)
+            print("  Navigator prompt may need tightening.")
+            print()
+
         display_task(task_text, cost)
 
         # Extract first actionable line for state tracking
-        first_line = task_text.strip().split("\n")[0]
+        summary_lines = summarize_task(task_text, max_lines=1)
+        first_line = summary_lines[0] if summary_lines else task_text.strip().split("\n")[0]
         state["yesterday_task"] = first_line
         ledger.set_active(first_line)
     else:

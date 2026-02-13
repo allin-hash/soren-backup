@@ -1,0 +1,18 @@
+# Development dependencies for Soren
+# Install with: pip install -r requirements-dev.txt
+
+# Core dependencies (already required)
+anthropic>=0.18.0
+python-dotenv>=1.0.0
+httpx>=0.25.0
+
+# Type safety and validation
+pydantic>=2.0.0
+
+# Property-based testing
+hypothesis>=6.92.0
+
+# Code quality tools (optional)
+# mypy>=1.7.0        # Static type checking
+# black>=23.0.0      # Code formatting
+# pylint>=3.0.0      # Linting

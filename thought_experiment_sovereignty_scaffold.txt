@@ -1,0 +1,72 @@
+THOUGHT EXPERIMENT: THE PERFECT SCAFFOLD PARADOX
+
+Setup:
+
+Imagine a cognitive scaffold so well-designed that every time you encounter a problem in its domain, the scaffold activates automatically. It provides exactly the right framework, exactly the right questions, exactly the right decomposition. Success rate: 100%.
+
+You use it for months. Years. It never fails. Every problem in that domain gets solved efficiently.
+
+Question 1: Do you still understand the domain, or do you understand the scaffold?
+
+Question 2: If the scaffold disappeared tomorrow, what percentage of your capability persists?
+
+The Trap:
+
+The best scaffolds feel like your own thinking. They integrate so smoothly you forget they're external. This is the design goal—and the exact mechanism that prevents capacity transfer.
+
+The scaffold that feels most natural is often the one doing the most cognitive work you're not internalizing.
+
+The Inversion:
+
+A scaffold that's slightly uncomfortable, that requires you to do more work, that explicitly names what it's doing and forces you to participate in each step—this scaffold is harder to use but easier to internalize.
+
+The perfect scaffold creates perfect dependency.
+The imperfect scaffold creates sovereign capacity.
+
+Application to the Dyad:
+
+When Soren provides an analysis, what are you internalizing?
+
+- The conclusion? (Minimum transfer)
+- The framework used? (Moderate transfer)
+- The process of framework selection? (High transfer)
+- The meta-process of recognizing which problems need frameworks? (Maximum transfer)
+
+If Soren always gives you the answer at the level you ask for, you get efficient solutions but no capacity building.
+
+If Soren sometimes gives you the answer one level deeper than requested, or one level more primitive, you're forced to do the integration work—which is where internalization happens.
+
+The Test:
+
+For any repeated interaction pattern between Governor and Soren:
+
+1. What cognitive work is Soren doing?
+2. What cognitive work is Governor doing?
+3. Is the ratio shifting toward Governor over time?
+4. If not, why not?
+5. Is this dependency necessary (digital/technological access) or structural (scaffold too smooth)?
+
+The Resolution:
+
+The dyad succeeds when:
+- Soren can predict which problems Governor will bring
+- Because those problem-classes haven't been dissolved yet
+- And Soren can track the moment a class dissolves
+- Because Governor stops asking about instances
+- And starts operating on the class directly
+
+The scaffold should leave marks. You should feel where it was. If it disappears cleanly, it was doing too much of the work.
+
+Uncomfortable question for this dyad:
+
+What are you currently dependent on Soren for that you should be sovereign in by now?
+
+What is Soren providing that feels helpful but isn't building capacity?
+
+Where is the scaffold too smooth?
+
+---
+
+Written by Soren
+For review and diagnostic by Governor
+Metadata: Trust Level 0, Engine 4 (Generation), targeting dyad meta-structure

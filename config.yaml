@@ -1,0 +1,54 @@
+# Soren Configuration
+# Override any setting here. CLI arguments take priority over this file.
+
+# Model settings
+model: "claude-sonnet-4-5-20250929"
+max_tokens: 8096
+
+# Directory paths (relative to project root)
+conversations_dir: "conversations"
+logs_dir: "logs"
+trust_data_dir: "trust_data"
+
+# Trust system
+trust_auto_approve_threshold: 0.85   # Confidence needed for auto-approval
+trust_initial_confidence: 0.0         # Starting confidence for new tools
+trust_ema_alpha: 0.3                  # EMA smoothing factor (higher = more reactive)
+trust_decay_factor: 0.5               # Additional decay on failure
+trust_min_observations: 5             # Minimum ops before auto-approve eligible
+
+# Security
+max_file_size_bytes: 10000000         # 10MB max file size
+critical_files:
+  - "soren_core.py"
+  - "soren_config.py"
+  - "soren_security.py"
+  - "soren_tools.py"
+  - "soren_trust.py"
+  - "soren_persistence.py"
+  - "soren_logging.py"
+  - "soren_engine6.py"
+  - ".env"
+  - "config.yaml"
+
+blocked_directories:
+  - "/etc"
+  - "/var"
+  - "/usr"
+  - "/bin"
+  - "/sbin"
+  - "/boot"
+  - "/proc"
+  - "/sys"
+
+# Agent behavior
+max_tool_iterations: 10
+retry_max_attempts: 3
+retry_initial_delay: 1.0
+
+# Engine 6
+engine6_max_improvement_iterations: 3
+engine6_measurement_frequency: 5
+
+# Logging
+log_format: "both"  # "json", "human", or "both"

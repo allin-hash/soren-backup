@@ -167,6 +167,7 @@ def confirm_operation(
     trust_system: Optional[TrustSystem] = None,
     tool_name: Optional[str] = None,
     logger: Optional[SorenLogger] = None,
+    confirm_callback: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
 ) -> bool:
     """
     Prompt user for confirmation, respecting trust system auto-approval.
@@ -184,8 +185,11 @@ def confirm_operation(
     if os.environ.get("SOREN_TEST_MODE") == "1":
         return True
 
+    # Irreversible operations require explicit confirmation (never auto-approve)
+    force_manual_confirm = tool_name in {"delete_file", "shell_command"}
+
     # Check trust system for auto-approval
-    if trust_system and tool_name:
+    if not force_manual_confirm and trust_system and tool_name:
         should_auto, reason = trust_system.should_auto_approve(tool_name)
         if should_auto:
             print(f"  [auto-approved] {reason}")
@@ -197,7 +201,21 @@ def confirm_operation(
                 })
             return True
 
-    # Manual confirmation
+    # Manual confirmation via callback (task-mode HITL)
+    if confirm_callback and tool_name:
+        try:
+            approved = bool(confirm_callback(tool_name, {"operation_desc": operation_desc}))
+        except Exception:
+            approved = False
+        if logger:
+            logger.log("CONFIRMATION", {
+                "operation_type": tool_name,
+                "decision": "APPROVED" if approved else "DENIED",
+                "source": "callback",
+            })
+        return approved
+
+    # Manual confirmation via terminal prompt
     print("\n" + "=" * 60)
     print("⚠️  CONFIRMATION REQUIRED")
     print("=" * 60)
@@ -265,7 +283,13 @@ def execute_write_file(
 
     # HITL confirmation
     operation_desc = security.describe_operation("write", filepath, content)
-    if not confirm_operation(operation_desc, trust_system, "write_file", logger):
+    if not confirm_operation(
+        operation_desc,
+        trust_system,
+        "write_file",
+        logger,
+        kwargs.get("confirm_callback"),
+    ):
         return f"Cancelled: Write to '{filepath}' cancelled by user"
 
     # Atomic write
@@ -456,7 +480,13 @@ def execute_delete_file(
     )
 
     # HITL confirmation (ALWAYS required for deletion)
-    if not confirm_operation(operation_desc, trust_system, "delete_file", logger):
+    if not confirm_operation(
+        operation_desc,
+        trust_system,
+        "delete_file",
+        logger,
+        kwargs.get("confirm_callback"),
+    ):
         if logger:
             logger.log("FILE_DELETE_CANCELLED", {
                 "filepath": filepath,
@@ -566,7 +596,13 @@ def execute_shell_command(
         f"\n"
         f"This will execute the command in a system shell."
     )
-    if not confirm_operation(operation_desc, trust_system, "shell_command", logger):
+    if not confirm_operation(
+        operation_desc,
+        trust_system,
+        "shell_command",
+        logger,
+        kwargs.get("confirm_callback"),
+    ):
         return f"Cancelled: Shell command cancelled by user"
 
     # Log before execution
@@ -688,8 +724,14 @@ class ToolExecutor:
             "shell_command": (execute_shell_command, True),  # ALWAYS requires confirmation
         }
 
-    def execute(self, tool_name: str, tool_input: Dict[str, Any],
-                iteration: int, max_iterations: int) -> Tuple[str, bool]:
+    def execute(
+        self,
+        tool_name: str,
+        tool_input: Dict[str, Any],
+        iteration: int = 1,
+        max_iterations: int = 1,
+        confirm_callback: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
+    ) -> Tuple[str, bool]:
         """
         Execute a tool call with full validation, logging, and trust tracking.
 
@@ -741,6 +783,7 @@ class ToolExecutor:
                 kwargs["security"] = self.security
                 kwargs["trust_system"] = self.trust
                 kwargs["logger"] = self.logger
+                kwargs["confirm_callback"] = confirm_callback
 
                 result = func(**kwargs)
 

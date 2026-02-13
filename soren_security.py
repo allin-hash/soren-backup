@@ -56,6 +56,14 @@ class SecurityValidator:
         if error:
             return False, "", error
 
+        # Enforce read scope to project (plus temp for tests)
+        if not self._is_path_in_allowed_roots(resolved):
+            return False, "", (
+                f"Read blocked: path is outside project directory.\n"
+                f"  Requested: {resolved}\n"
+                f"  Allowed:   {self.base_dir}/"
+            )
+
         # Check file exists and is readable
         if not os.path.exists(resolved):
             return False, "", f"File not found: {filepath}"
@@ -82,12 +90,7 @@ class SecurityValidator:
             return False, "", error
 
         # Check path is within allowed directory (allow temp dirs for testing)
-        import tempfile
-        temp_dir = os.path.realpath(tempfile.gettempdir())
-        is_in_temp = resolved.startswith(temp_dir + os.sep)
-        is_in_base = resolved.startswith(self.base_dir)
-
-        if not is_in_base and not is_in_temp:
+        if not self._is_path_in_allowed_roots(resolved):
             return False, "", (
                 f"Write blocked: path is outside project directory.\n"
                 f"  Requested: {resolved}\n"
@@ -132,6 +135,14 @@ class SecurityValidator:
         error = self._check_blocked_dirs(resolved)
         if error:
             return False, "", error
+
+        # Enforce list scope to project (plus temp for tests)
+        if not self._is_path_in_allowed_roots(resolved):
+            return False, "", (
+                f"List blocked: path is outside project directory.\n"
+                f"  Requested: {resolved}\n"
+                f"  Allowed:   {self.base_dir}/"
+            )
 
         # Check directory exists and is a directory
         if not os.path.exists(resolved):
@@ -206,19 +217,12 @@ class SecurityValidator:
             return False, "", error
 
         # Check path is within allowed directory
-        # Compare using realpath for both to handle symlinks
-        base_real = os.path.realpath(self.base_dir)
-        if not resolved.startswith(base_real + os.sep) and resolved != base_real:
-            import tempfile
-            temp_dir = os.path.realpath(tempfile.gettempdir())
-            is_in_temp = resolved.startswith(temp_dir + os.sep)
-
-            if not is_in_temp:
-                return False, "", (
-                    f"Delete blocked: path is outside project directory.\n"
-                    f"  Requested: {resolved}\n"
-                    f"  Allowed:   {base_real}/"
-                )
+        if not self._is_path_in_allowed_roots(resolved):
+            return False, "", (
+                f"Delete blocked: path is outside project directory.\n"
+                f"  Requested: {resolved}\n"
+                f"  Allowed:   {self.base_dir}/"
+            )
 
         # Check file exists
         if not os.path.exists(resolved) and not os.path.islink(resolved):
@@ -327,8 +331,25 @@ class SecurityValidator:
             raise SecurityError("Empty file path")
 
         expanded = os.path.expanduser(filepath)
+        if not os.path.isabs(expanded):
+            expanded = os.path.join(self.base_dir, expanded)
         resolved = os.path.realpath(expanded)
         return resolved
+
+    def _is_path_in_allowed_roots(self, resolved_path: str) -> bool:
+        """Check if path is within base_dir or temp dir."""
+        import tempfile
+        temp_dir = os.path.realpath(tempfile.gettempdir())
+
+        is_in_temp = (
+            resolved_path.startswith(temp_dir + os.sep)
+            or resolved_path == temp_dir
+        )
+        is_in_base = (
+            resolved_path.startswith(self.base_dir + os.sep)
+            or resolved_path == self.base_dir
+        )
+        return is_in_base or is_in_temp
 
     def _check_blocked_dirs(self, resolved_path: str) -> Optional[str]:
         """Check if path falls within a blocked system directory."""

@@ -1,0 +1,18 @@
+{
+  "session_id": "03310520d82f",
+  "metadata": {
+    "saved_at": "2026-02-12T21:07:08.103090",
+    "session_start": "2026-02-12T21:07:08.094016",
+    "session_end": "2026-02-12T21:07:08.103092",
+    "duration": "0:00:00",
+    "total_user_inputs": 0,
+    "total_tool_calls": 0,
+    "total_input_tokens": 0,
+    "total_output_tokens": 0,
+    "total_tokens": 0,
+    "model": "claude-sonnet-4-5-20250929",
+    "resumed_from": null
+  },
+  "search_index": "",
+  "conversation": []
+}

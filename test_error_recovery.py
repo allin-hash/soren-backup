@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""
+Test Error Recovery System
+
+This script tests that Soren can gracefully handle and recover from various types of errors:
+1. Tool failures (file not found, permission denied, etc.)
+2. Claude adapting to error feedback
+3. Multiple sequential failures
+4. Retry logic for transient failures
+
+SUCCESS CRITERIA:
+- Read nonexistent file → Claude receives error → Claude adapts (tries alternative approach)
+- Tool errors are logged properly
+- No crashes when errors occur
+- Claude can suggest workarounds after receiving error feedback
+"""
+
+import os
+
+print("=" * 80)
+print("ERROR RECOVERY TEST SUITE")
+print("=" * 80)
+print()
+
+print("This test suite verifies Soren's error recovery capabilities.")
+print()
+print("To test error recovery, run hello_claude.py and try these scenarios:")
+print()
+
+print("-" * 80)
+print("TEST 1: File Not Found Recovery")
+print("-" * 80)
+print()
+print("Command:")
+print('  "Read the file nonexistent_file_xyz123.txt"')
+print()
+print("Expected behavior:")
+print("  1. Soren calls read_file tool")
+print("  2. Tool returns error: 'Error: File not found at ...'")
+print("  3. Error is sent back to Claude")
+print("  4. Claude receives error and adapts (suggests checking filename, ")
+print("     creating file, listing directory, etc.)")
+print("  5. NO CRASH - conversation continues normally")
+print()
+print("What to verify:")
+print("  ✓ Error message is displayed")
+print("  ✓ Claude responds acknowledging the error")
+print("  ✓ Claude offers alternatives or solutions")
+print("  ✓ Can continue conversation after error")
+print()
+
+print("-" * 80)
+print("TEST 2: Chained Error Recovery")
+print("-" * 80)
+print()
+print("Command:")
+print('  "Read file_that_doesnt_exist.txt and summarize it to output.txt"')
+print()
+print("Expected behavior:")
+print("  1. Soren calls read_file tool")
+print("  2. Tool returns error: 'Error: File not found'")
+print("  3. Claude receives error")
+print("  4. Claude adapts - either:")
+print("     a) Informs user the source file doesn't exist, OR")
+print("     b) Asks user to create/specify correct file")
+print("  5. Claude does NOT attempt to write summary (since read failed)")
+print()
+print("What to verify:")
+print("  ✓ Claude doesn't blindly continue after error")
+print("  ✓ Claude shows understanding of the failure")
+print("  ✓ No partial/corrupted operations")
+print()
+
+print("-" * 80)
+print("TEST 3: Permission Error Handling")
+print("-" * 80)
+print()
+print("Setup:")
+print("  On macOS/Linux: touch /tmp/readonly_file.txt")
+print("                  chmod 000 /tmp/readonly_file.txt")
+print()
+print("Command:")
+print('  "Read /tmp/readonly_file.txt"')
+print()
+print("Expected behavior:")
+print("  1. read_file tool catches PermissionError")
+print("  2. Returns error message about permission denied")
+print("  3. Claude receives error and explains the issue to user")
+print()
+print("Cleanup:")
+print("  chmod 644 /tmp/readonly_file.txt")
+print("  rm /tmp/readonly_file.txt")
+print()
+
+print("-" * 80)
+print("TEST 4: Multiple Failures in Autonomous Loop")
+print("-" * 80)
+print()
+print("Command:")
+print('  "Read missing1.txt, then read missing2.txt, then tell me the time"')
+print()
+print("Expected behavior:")
+print("  1. First read_file fails → error sent to Claude")
+print("  2. Second read_file fails → error sent to Claude")
+print("  3. get_current_time succeeds")
+print("  4. Claude responds acknowledging both failures and provides the time")
+print("  5. All operations logged correctly")
+print()
+print("What to verify:")
+print("  ✓ Agent continues despite multiple errors")
+print("  ✓ All errors are logged")
+print("  ✓ Successful operations still execute")
+print("  ✓ Iteration counter shows all attempts")
+print()
+
+print("-" * 80)
+print("TEST 5: Error Information Quality")
+print("-" * 80)
+print()
+print("Check the execution log after running any error scenario.")
+print()
+print("Log should contain:")
+print('  ✓ TOOL_CALL entry for the failed tool')
+print('  ✓ TOOL_RESULT entry with status: "error"')
+print('  ✓ Error message preserved in the log')
+print('  ✓ Timestamps for all events')
+print()
+print("Use: tail -f logs/soren_execution_log_*.log")
+print("Or: ./view_logs.sh")
+print()
+
+print("=" * 80)
+print("RETRY LOGIC (Automatic - Hard to Test Manually)")
+print("=" * 80)
+print()
+print("The retry system handles these transient failures automatically:")
+print("  • Network connection errors → 3 retries with exponential backoff")
+print("  • Timeouts → 3 retries with exponential backoff")
+print("  • Rate limits → 3 retries with exponential backoff")
+print("  • Server errors → 3 retries with exponential backoff")
+print()
+print("You'll see retry messages like:")
+print('  "[Connection error] Attempt 1/4 failed. Retrying in 1.0s..."')
+print('  "[Rate limit] Attempt 2/4 failed. Waiting 2.0s before retry..."')
+print()
+print("After 3 failed retries:")
+print('  "❌ Error: Could not connect after multiple retry attempts."')
+print()
+
+print("=" * 80)
+print("RUNNING THE TESTS")
+print("=" * 80)
+print()
+print("1. Start Soren:")
+print("   python3 hello_claude.py")
+print()
+print("2. Try each test scenario above")
+print()
+print("3. Verify error recovery works (no crashes, Claude adapts)")
+print()
+print("4. Check logs to verify error logging:")
+print("   tail logs/soren_execution_log_*.log")
+print()
+print("=" * 80)
+print()
+
+# Create test files to make testing easier
+print("HELPER: Creating test scenario files...")
+print()
+
+# Create a valid test file
+test_file = "test_valid_file.txt"
+with open(test_file, "w") as f:
+    f.write("This is a valid test file.\nIt has multiple lines.\nYou can read this successfully.\n")
+print(f"✓ Created {test_file}")
+
+# Create test data file if it doesn't exist
+if not os.path.exists("test_data.txt"):
+    with open("test_data.txt", "w") as f:
+        f.write("Sample data for testing.\n")
+    print("✓ Created test_data.txt")
+
+print()
+print("Files ready for testing. You can now:")
+print(f'  - Ask to read "{test_file}" (will succeed)')
+print('  - Ask to read "nonexistent.txt" (will fail, test recovery)')
+print()
+print("=" * 80)
